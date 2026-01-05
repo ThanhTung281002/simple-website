@@ -1,43 +1,67 @@
-// gọi các thư viện để sử dụng 
+// ===== 1. Import thư viện =====
+require('dotenv').config();
 const express = require('express');
-const sqlite3 = require('sqlite3').verbose();
+const { MongoClient } = require('mongodb');
 
-// hiểu - chỉ là gán giá trị vào app thôi 
+// ===== 2. Khởi tạo app =====
 const app = express();
 const PORT = 3000;
 
-// middleware - phần này chưa hiểu lắm 
+// ===== 3. MongoDB config =====
+const uri = process.env.MONGODB_URI;
+const client = new MongoClient(uri);
+
+let db;              // database object
+let usersCollection; // collection object
+
+// ===== 4. Middleware =====
 app.use(express.json());
 app.use(express.static('public'));
 
-// database - tạo đối tượng thôi - ni thì hiểu 
-const db = new sqlite3.Database('database.db');
-db.run(`
-  CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT,
-    email TEXT
-  )
-`);
+// ===== 5. Kết nối MongoDB khi server khởi động =====
+async function connectDB() {
+  await client.connect();
+  db = client.db("simple_website");
+  usersCollection = db.collection("users");
 
-// API nhận form -> hình như là xử lí khi FE gửi tới 
-app.post('/api/users', (req, res) => {
-  const { name, email } = req.body;
-  db.run(
-    'INSERT INTO users (name, email) VALUES (?, ?)',
-    [name, email],
-    () => res.json({ success: true })
-  );
+  console.log("MongoDB connected");
+}
+
+// ===== 6. API: nhận dữ liệu từ FE và lưu vào MongoDB =====
+app.post('/api/users', async (req, res) => {
+  try {
+    const { name, email } = req.body;
+
+    const result = await usersCollection.insertOne({
+      name,
+      email,
+      createdAt: new Date()
+    });
+
+    res.json({
+      success: true,
+      insertedId: result.insertedId
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ success: false });
+  }
 });
 
-// API lấy dữ liệu -> hình như là gửi dữ liệu lấy từ database khi FE yêu cầu 
-app.get('/api/users', (req, res) => {
-  db.all('SELECT * FROM users', (err, rows) => {
-    res.json(rows);
+// ===== 7. API: lấy dữ liệu từ MongoDB =====
+app.get('/api/users', async (req, res) => {
+  try {
+    const users = await usersCollection.find().toArray();
+    res.json(users);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json([]);
+  }
+});
+
+// ===== 8. Chạy server (sau khi DB đã connect) =====
+connectDB().then(() => {
+  app.listen(PORT, () => {
+    console.log(`Server running at http://localhost:${PORT}`);
   });
-});
-
-// chạy server 
-app.listen(PORT, () => {
-  console.log(`Server running at http://localhost:${PORT}`);
 });
